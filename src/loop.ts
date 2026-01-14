@@ -9,14 +9,24 @@ const DEFAULT_PROMPT = `READ all of {plan}. Pick ONE task. If needed, verify via
 const DEFAULT_PORT = 4190;
 const DEFAULT_HOSTNAME = "127.0.0.1";
 
+function buildAuthHeader(): string | undefined {
+  const password = process.env.OPENCODE_SERVER_PASSWORD?.trim();
+  if (!password) return undefined;
+  const username = process.env.OPENCODE_SERVER_USERNAME?.trim() || "opencode";
+  const token = Buffer.from(`${username}:${password}`).toString("base64");
+  return `Basic ${token}`;
+}
+
 /**
  * Check if an opencode server is already running at the given URL.
  * Uses the /global/health endpoint.
  */
 async function tryConnectToExistingServer(url: string): Promise<boolean> {
   try {
+    const authHeader = buildAuthHeader();
     const response = await fetch(`${url}/global/health`, {
       signal: AbortSignal.timeout(1000),
+      headers: authHeader ? { Authorization: authHeader } : undefined,
     });
     if (response.ok) {
       const data = await response.json();
@@ -124,7 +134,12 @@ export async function runLoop(
     server = await getOrCreateOpencodeServer({ signal, port: DEFAULT_PORT });
     log("loop", "Server ready", { url: server.url, attached: server.attached });
     
-    const client = createOpencodeClient({ baseUrl: server.url, fetch: createTimeoutlessFetch() } as any);
+    const authHeader = buildAuthHeader();
+    const client = createOpencodeClient({
+      baseUrl: server.url,
+      fetch: createTimeoutlessFetch(),
+      headers: authHeader ? { Authorization: authHeader } : undefined,
+    } as any);
     log("loop", "Client created");
 
     // Initialize iteration counter from persisted state
